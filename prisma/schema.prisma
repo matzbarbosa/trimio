@@ -1,0 +1,1347 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum UserType {
+  CUSTOMER    // C - Regular customer
+  BARBER      // B - Barber only
+  OWNER       // O - Owner only (not a barber)
+  OWNER_BARBER // A - Owner who is also a barber
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+  PREFER_NOT_TO_SAY
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  REFUNDED
+  CANCELLED
+}
+
+enum PaymentMethodType {
+  CREDIT_CARD
+  DEBIT_CARD
+  PIX
+  CASH
+  WALLET
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELLED
+  EXPIRED
+  PAUSED
+  TRIAL
+}
+
+enum SubscriptionPlanInterval {
+  MONTHLY
+  QUARTERLY
+  SEMI_ANNUAL
+  ANNUAL
+}
+
+enum DayOfWeek {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
+enum NotificationType {
+  BOOKING_REMINDER
+  BOOKING_CONFIRMED
+  BOOKING_CANCELLED
+  PROMOTION
+  SUBSCRIPTION
+  REVIEW_REQUEST
+  GENERAL
+}
+
+enum BarberShopStatus {
+  PENDING_APPROVAL
+  ACTIVE
+  SUSPENDED
+  INACTIVE
+}
+
+enum ServiceLocationType {
+  IN_SHOP
+  HOME_SERVICE
+  BOTH
+}
+
+// ==========================================
+// USER & AUTHENTICATION
+// ==========================================
+
+model User {
+  id            String    @id
+  name          String
+  email         String    @unique
+  emailVerified Boolean   @default(false)
+  image         String?
+  phone         String?   @unique
+  phoneVerified Boolean   @default(false)
+  cpf           String?   @unique
+  dateOfBirth   DateTime?
+  gender        Gender?
+  bio           String?
+  userType      UserType  @default(CUSTOMER)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  sessions              Session[]
+  accounts              Account[]
+  addresses             UserAddress[]
+  paymentMethods        PaymentMethod[]
+  bookings              Booking[]
+  reviews               Review[]
+  favorites             Favorite[]
+  subscription          Subscription?
+  notifications         Notification[]
+  walletBalance         Decimal           @default(0) @db.Decimal(10, 2)
+  walletTransactions    WalletTransaction[]
+  referralCode          String?           @unique
+  referredBy            String?
+  referredByUser        User?             @relation("UserReferrals", fields: [referredBy], references: [id])
+  referrals             User[]            @relation("UserReferrals")
+  pushTokens            PushToken[]
+  preferences           UserPreferences?
+  chats                 Chat[]
+  ownedBarberShop       BarberShopOwner?
+  barberProfile         Barber?
+
+  @@index([phone])
+  @@index([userType])
+  @@map("user")
+}
+
+enum Theme {
+  LIGHT
+  DARK
+  SYSTEM
+}
+
+enum Language {
+  EN
+  PT
+  ES
+  IT
+  FR
+  DE
+}
+
+model UserPreferences {
+  id                      String   @id @default(uuid())
+  userId                  String   @unique
+  user                    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  theme                   Theme    @default(SYSTEM)
+  emailNotifications      Boolean  @default(true)
+  pushNotifications       Boolean  @default(true)
+  smsNotifications        Boolean  @default(true)
+  marketingEmails         Boolean  @default(false)
+  reminderHoursBefore     Int      @default(24)
+  language                Language @default(EN)
+  preferredPaymentMethod  String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  @@map("user_preferences")
+}
+
+model UserAddress {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label        String
+  street       String
+  number       String
+  complement   String?
+  neighborhood String
+  city         String
+  state        String
+  zipCode      String
+  country      String   @default("Brasil")
+  latitude     Decimal? @db.Decimal(10, 8)
+  longitude    Decimal? @db.Decimal(11, 8)
+  isDefault    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  bookings Booking[]
+
+  @@index([userId])
+  @@map("user_address")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([token])
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+model PushToken {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  platform  String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@map("push_token")
+}
+
+// ==========================================
+// BARBERSHOP & BARBERS
+// ==========================================
+
+model BarberShop {
+  id                String           @id @default(uuid())
+  name              String
+  slug              String           @unique
+  description       String?
+  shortDescription  String?
+  logoUrl           String?
+  bannerUrl         String?
+
+  // Contact & Location
+  email             String?
+  phone             String
+  whatsapp          String?
+  website           String?
+  instagram         String?
+  facebook          String?
+
+  // Address
+  street            String
+  number            String
+  complement        String?
+  neighborhood      String
+  city              String
+  state             String
+  zipCode           String
+  country           String           @default("Brasil")
+  latitude          Decimal?         @db.Decimal(10, 8)
+  longitude         Decimal?         @db.Decimal(11, 8)
+
+  // Business Info
+  cnpj              String?          @unique
+  status            BarberShopStatus @default(PENDING_APPROVAL)
+  isVerified        Boolean          @default(false)
+  isPremium         Boolean          @default(false)
+  offersHomeService Boolean          @default(false)
+  homeServiceRadius Decimal?         @db.Decimal(5, 2)
+  homeServiceFee    Decimal?         @db.Decimal(10, 2)
+
+  // Ratings
+  averageRating     Decimal          @default(0) @db.Decimal(2, 1)
+  totalReviews      Int              @default(0)
+  totalBookings     Int              @default(0)
+
+  // Settings
+  cancellationPolicy  String?
+  minAdvanceBooking   Int            @default(60)
+  maxAdvanceBooking   Int            @default(43200)
+  autoConfirmBooking  Boolean        @default(false)
+
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  // Relations
+  owner             BarberShopOwner?
+  barbers           Barber[]
+  services          Service[]
+  openingHours      OpeningHours[]
+  specialDates      SpecialDate[]
+  images            BarberShopImage[]
+  amenities         BarberShopAmenity[]
+  reviews           Review[]
+  bookings          Booking[]
+  favorites         Favorite[]
+  promotions        Promotion[]
+  categories        BarberShopCategory[]
+
+  @@index([city, state])
+  @@index([latitude, longitude])
+  @@index([status])
+  @@map("barbershop")
+}
+
+model BarberShopOwner {
+  id           String     @id @default(uuid())
+  barberShopId String     @unique
+  barberShop   BarberShop @relation(fields: [barberShopId], references: [id], onDelete: Cascade)
+  userId       String     @unique
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@map("barbershop_owner")
+}
+
+model BarberShopImage {
+  id           String     @id @default(uuid())
+  barberShopId String
+  barberShop   BarberShop @relation(fields: [barberShopId], references: [id], onDelete: Cascade)
+  url          String
+  alt          String?
+  isPrimary    Boolean    @default(false)
+  order        Int        @default(0)
+  createdAt    DateTime   @default(now())
+
+  @@index([barberShopId])
+  @@map("barbershop_image")
+}
+
+model Amenity {
+  id          String              @id @default(uuid())
+  name        String              @unique
+  icon        String?
+  description String?
+  createdAt   DateTime            @default(now())
+
+  barberShops BarberShopAmenity[]
+
+  @@map("amenity")
+}
+
+model BarberShopAmenity {
+  id           String     @id @default(uuid())
+  barberShopId String
+  barberShop   BarberShop @relation(fields: [barberShopId], references: [id], onDelete: Cascade)
+  amenityId    String
+  amenity      Amenity    @relation(fields: [amenityId], references: [id], onDelete: Cascade)
+
+  @@unique([barberShopId, amenityId])
+  @@map("barbershop_amenity")
+}
+
+model OpeningHours {
+  id           String     @id @default(uuid())
+  barberShopId String
+  barberShop   BarberShop @relation(fields: [barberShopId], references: [id], onDelete: Cascade)
+  dayOfWeek    DayOfWeek
+  openTime     String
+  closeTime    String
+  breakStart   String?
+  breakEnd     String?
+  isClosed     Boolean    @default(false)
+
+  @@unique([barberShopId, dayOfWeek])
+  @@map("opening_hours")
+}
+
+model SpecialDate {
+  id           String     @id @default(uuid())
+  barberShopId String
+  barberShop   BarberShop @relation(fields: [barberShopId], references: [id], onDelete: Cascade)
+  date         DateTime   @db.Date
+  isClosed     Boolean    @default(true)
+  openTime     String?
+  closeTime    String?
+  description  String?
+  createdAt    DateTime   @default(now())
+
+  @@unique([barberShopId, date])
+  @@map("special_date")
+}
+
+model Barber {
+  id             String      @id @default(uuid())
+  barberShopId   String
+  barberShop     BarberShop  @relation(fields: [barberShopId], references: [id], onDelete: Cascade)
+  userId         String      @unique
+  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bio            String?
+  imageUrl       String?
+  specialties    String[]
+  yearsOfExperience Int      @default(0)
+  isActive       Boolean     @default(true)
+  isOwner        Boolean     @default(false)
+  averageRating  Decimal     @default(0) @db.Decimal(2, 1)
+  totalReviews   Int         @default(0)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  // Relations
+  workingHours   BarberWorkingHours[]
+  services       BarberService[]
+  bookings       Booking[]
+  reviews        Review[]
+  timeOffs       BarberTimeOff[]
+
+  @@index([barberShopId])
+  @@map("barber")
+}
+
+model BarberWorkingHours {
+  id         String    @id @default(uuid())
+  barberId   String
+  barber     Barber    @relation(fields: [barberId], references: [id], onDelete: Cascade)
+  dayOfWeek  DayOfWeek
+  startTime  String
+  endTime    String
+  breakStart String?
+  breakEnd   String?
+  isWorking  Boolean   @default(true)
+
+  @@unique([barberId, dayOfWeek])
+  @@map("barber_working_hours")
+}
+
+model BarberTimeOff {
+  id        String   @id @default(uuid())
+  barberId  String
+  barber    Barber   @relation(fields: [barberId], references: [id], onDelete: Cascade)
+  startDate DateTime
+  endDate   DateTime
+  reason    String?
+  createdAt DateTime @default(now())
+
+  @@index([barberId])
+  @@map("barber_time_off")
+}
+
+// ==========================================
+// SERVICES & CATEGORIES
+// ==========================================
+
+model ServiceCategory {
+  id          String    @id @default(uuid())
+  name        String    @unique
+  slug        String    @unique
+  description String?
+  icon        String?
+  imageUrl    String?
+  order       Int       @default(0)
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Relations
+  services    Service[]
+  barberShops BarberShopCategory[]
+
+  @@map("service_category")
+}
+
+model BarberShopCategory {
+  id           String          @id @default(uuid())
+  barberShopId String
+  barberShop   BarberShop      @relation(fields: [barberShopId], references: [id], onDelete: Cascade)
+  categoryId   String
+  category     ServiceCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([barberShopId, categoryId])
+  @@map("barbershop_category")
+}
+
+model Service {
+  id               String              @id @default(uuid())
+  barberShopId     String
+  barberShop       BarberShop          @relation(fields: [barberShopId], references: [id], onDelete: Cascade)
+  categoryId       String?
+  category         ServiceCategory?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  name             String
+  slug             String
+  description      String?
+  price            Decimal             @db.Decimal(10, 2)
+  promotionalPrice Decimal?            @db.Decimal(10, 2)
+  durationMinutes  Int
+  imageUrl         String?
+  isActive         Boolean             @default(true)
+  isPopular        Boolean             @default(false)
+  locationType     ServiceLocationType @default(IN_SHOP)
+  homeServiceFee   Decimal?            @db.Decimal(10, 2)
+  order            Int                 @default(0)
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  // Relations
+  barbers          BarberService[]
+  bookingServices  BookingService[]
+
+  @@unique([barberShopId, slug])
+  @@index([barberShopId])
+  @@index([categoryId])
+  @@map("service")
+}
+
+model BarberService {
+  id        String   @id @default(uuid())
+  barberId  String
+  barber    Barber   @relation(fields: [barberId], references: [id], onDelete: Cascade)
+  serviceId String
+  service   Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  price     Decimal? @db.Decimal(10, 2)
+  duration  Int?
+
+  @@unique([barberId, serviceId])
+  @@map("barber_service")
+}
+
+// ==========================================
+// BOOKINGS & APPOINTMENTS
+// ==========================================
+
+model Booking {
+  id                String        @id @default(uuid())
+  bookingCode       String        @unique
+  userId            String
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  barberShopId      String
+  barberShop        BarberShop    @relation(fields: [barberShopId], references: [id], onDelete: Cascade)
+  barberId          String
+  barber            Barber        @relation(fields: [barberId], references: [id], onDelete: Cascade)
+
+  // Scheduling
+  scheduledDate     DateTime      @db.Date
+  scheduledTime     String
+  endTime           String
+  totalDuration     Int
+
+  // Location
+  isHomeService     Boolean       @default(false)
+  addressId         String?
+  address           UserAddress?  @relation(fields: [addressId], references: [id], onDelete: SetNull)
+
+  // Status
+  status            BookingStatus @default(PENDING)
+  confirmedAt       DateTime?
+  startedAt         DateTime?
+  completedAt       DateTime?
+  cancelledAt       DateTime?
+  cancelledBy       String?
+  cancellationReason String?
+
+  // Pricing
+  subtotal          Decimal       @db.Decimal(10, 2)
+  discountAmount    Decimal       @default(0) @db.Decimal(10, 2)
+  homeServiceFee    Decimal       @default(0) @db.Decimal(10, 2)
+  totalPrice        Decimal       @db.Decimal(10, 2)
+
+  // Subscription discount
+  subscriptionId    String?
+  subscriptionDiscount Decimal    @default(0) @db.Decimal(10, 2)
+
+  // Notes
+  customerNotes     String?
+  internalNotes     String?
+
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  // Relations
+  services          BookingService[]
+  payment           Payment?
+  review            Review?
+  promotionUsage    PromotionUsage?
+
+  @@index([userId])
+  @@index([barberShopId])
+  @@index([barberId])
+  @@index([scheduledDate])
+  @@index([status])
+  @@map("booking")
+}
+
+model BookingService {
+  id         String  @id @default(uuid())
+  bookingId  String
+  booking    Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  serviceId  String
+  service    Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  price      Decimal @db.Decimal(10, 2)
+  duration   Int
+
+  @@index([bookingId])
+  @@map("booking_service")
+}
+
+// ==========================================
+// PAYMENTS
+// ==========================================
+
+model PaymentMethod {
+  id             String            @id @default(uuid())
+  userId         String
+  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type           PaymentMethodType
+
+  // Card details (encrypted/tokenized)
+  cardLastFour   String?
+  cardBrand      String?
+  cardExpMonth   Int?
+  cardExpYear    Int?
+  cardHolderName String?
+
+  // PIX
+  pixKey         String?
+
+  // Payment gateway reference
+  externalId     String?
+
+  isDefault      Boolean           @default(false)
+  isActive       Boolean           @default(true)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  // Relations
+  payments       Payment[]
+
+  @@index([userId])
+  @@map("payment_method")
+}
+
+model Payment {
+  id                String         @id @default(uuid())
+  bookingId         String         @unique
+  booking           Booking        @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  paymentMethodId   String?
+  paymentMethod     PaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
+
+  amount            Decimal        @db.Decimal(10, 2)
+  currency          String         @default("BRL")
+  status            PaymentStatus  @default(PENDING)
+  method            PaymentMethodType
+
+  // Payment gateway
+  externalId        String?
+  externalStatus    String?
+  gatewayResponse   Json?
+
+  // Refund
+  refundedAmount    Decimal?       @db.Decimal(10, 2)
+  refundedAt        DateTime?
+  refundReason      String?
+
+  paidAt            DateTime?
+  failedAt          DateTime?
+  failureReason     String?
+
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  @@index([status])
+  @@map("payment")
+}
+
+model WalletTransaction {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  amount       Decimal  @db.Decimal(10, 2)
+  type         String
+  description  String
+  referenceId  String?
+  balanceAfter Decimal  @db.Decimal(10, 2)
+  createdAt    DateTime @default(now())
+
+  @@index([userId])
+  @@map("wallet_transaction")
+}
+
+// ==========================================
+// TRIMIO EXCLUSIVE CLUB - SUBSCRIPTIONS
+// ==========================================
+
+model SubscriptionPlan {
+  id                  String                   @id @default(uuid())
+  name                String
+  slug                String                   @unique
+  description         String?
+  features            String[]
+  price               Decimal                  @db.Decimal(10, 2)
+  originalPrice       Decimal?                 @db.Decimal(10, 2)
+  interval            SubscriptionPlanInterval @default(MONTHLY)
+  intervalCount       Int                      @default(1)
+  trialDays           Int                      @default(0)
+
+  // Discounts
+  serviceDiscount     Int                      @default(0)
+  maxMonthlyDiscount  Decimal                  @default(0) @db.Decimal(10, 2)
+  homeServiceDiscount Int                      @default(0)
+  priorityBooking     Boolean                  @default(false)
+  exclusiveServices   Boolean                  @default(false)
+  freeHomeService     Boolean                  @default(false)
+  monthlyCredits      Decimal                  @default(0) @db.Decimal(10, 2)
+  isFree              Boolean                  @default(false)
+
+  // Stripe
+  stripePriceId       String?                  @unique
+  stripeProductId     String?                  @unique
+
+  isActive            Boolean                  @default(true)
+  isPopular           Boolean                  @default(false)
+  order               Int                      @default(0)
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+
+  // Relations
+  subscriptions       Subscription[]
+  benefits            SubscriptionBenefit[]
+
+  @@map("subscription_plan")
+}
+
+model SubscriptionBenefit {
+  id          String           @id @default(uuid())
+  planId      String
+  plan        SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  icon        String?
+  order       Int              @default(0)
+
+  @@index([planId])
+  @@map("subscription_benefit")
+}
+
+model Subscription {
+  id                  String             @id @default(uuid())
+  userId              String             @unique
+  user                User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  planId              String
+  plan                SubscriptionPlan   @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  status              SubscriptionStatus @default(ACTIVE)
+  currentPeriodStart  DateTime
+  currentPeriodEnd    DateTime
+  cancelAtPeriodEnd   Boolean            @default(false)
+  cancelledAt         DateTime?
+  cancellationReason  String?
+
+  // Trial
+  trialStart          DateTime?
+  trialEnd            DateTime?
+
+  // Stripe
+  stripeCustomerId    String?            @unique
+  stripeSubscriptionId String?           @unique
+  lastPaymentAt       DateTime?
+  nextPaymentAt       DateTime?
+
+  // Usage tracking
+  totalSavings        Decimal            @default(0) @db.Decimal(10, 2)
+  monthlyDiscountUsed Decimal            @default(0) @db.Decimal(10, 2)
+  monthlyDiscountResetAt DateTime?
+  bookingsWithDiscount Int               @default(0)
+
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  // Relations
+  invoices            SubscriptionInvoice[]
+
+  @@index([status])
+  @@index([stripeCustomerId])
+  @@index([stripeSubscriptionId])
+  @@map("subscription")
+}
+
+model SubscriptionInvoice {
+  id              String        @id @default(uuid())
+  subscriptionId  String
+  subscription    Subscription  @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  amount          Decimal       @db.Decimal(10, 2)
+  currency        String        @default("BRL")
+  status          PaymentStatus
+  paidAt          DateTime?
+  dueDate         DateTime
+  externalId      String?
+  invoiceUrl      String?
+  createdAt       DateTime      @default(now())
+
+  @@index([subscriptionId])
+  @@map("subscription_invoice")
+}
+
+// ==========================================
+// REVIEWS & RATINGS
+// ==========================================
+
+model Review {
+  id                String     @id @default(uuid())
+  userId            String
+  user              User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  barberShopId      String
+  barberShop        BarberShop @relation(fields: [barberShopId], references: [id], onDelete: Cascade)
+  barberId          String
+  barber            Barber     @relation(fields: [barberId], references: [id], onDelete: Cascade)
+  bookingId         String     @unique
+  booking           Booking    @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  // Ratings (1-5)
+  overallRating     Int
+  serviceRating     Int?
+  cleanlinessRating Int?
+  punctualityRating Int?
+  valueRating       Int?
+
+  comment           String?
+  isAnonymous       Boolean    @default(false)
+  isVerified        Boolean    @default(true)
+
+  // Response from barbershop
+  response          String?
+  respondedAt       DateTime?
+
+  // Moderation
+  isVisible         Boolean    @default(true)
+  reportedAt        DateTime?
+  reportReason      String?
+
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  // Relations
+  images            ReviewImage[]
+
+  @@index([barberShopId])
+  @@index([barberId])
+  @@index([userId])
+  @@map("review")
+}
+
+model ReviewImage {
+  id        String   @id @default(uuid())
+  reviewId  String
+  review    Review   @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  url       String
+  createdAt DateTime @default(now())
+
+  @@index([reviewId])
+  @@map("review_image")
+}
+
+// ==========================================
+// FAVORITES
+// ==========================================
+
+model Favorite {
+  id           String     @id @default(uuid())
+  userId       String
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  barberShopId String
+  barberShop   BarberShop @relation(fields: [barberShopId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now())
+
+  @@unique([userId, barberShopId])
+  @@index([userId])
+  @@map("favorite")
+}
+
+// ==========================================
+// PROMOTIONS & COUPONS
+// ==========================================
+
+model Promotion {
+  id               String      @id @default(uuid())
+  barberShopId     String?
+  barberShop       BarberShop? @relation(fields: [barberShopId], references: [id], onDelete: Cascade)
+
+  code             String      @unique
+  name             String
+  description      String?
+  discountType     String
+  discountValue    Decimal     @db.Decimal(10, 2)
+  minOrderValue    Decimal?    @db.Decimal(10, 2)
+  maxDiscount      Decimal?    @db.Decimal(10, 2)
+
+  usageLimit       Int?
+  usageCount       Int         @default(0)
+  perUserLimit     Int         @default(1)
+
+  validFrom        DateTime
+  validUntil       DateTime
+  isActive         Boolean     @default(true)
+
+  // Restrictions
+  firstBookingOnly Boolean     @default(false)
+  subscribersOnly  Boolean     @default(false)
+
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  // Relations
+  usages           PromotionUsage[]
+
+  @@index([code])
+  @@index([barberShopId])
+  @@map("promotion")
+}
+
+model PromotionUsage {
+  id              String    @id @default(uuid())
+  promotionId     String
+  promotion       Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  bookingId       String    @unique
+  booking         Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  discountApplied Decimal   @db.Decimal(10, 2)
+  createdAt       DateTime  @default(now())
+
+  @@index([promotionId])
+  @@map("promotion_usage")
+}
+
+// ==========================================
+// NOTIFICATIONS
+// ==========================================
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  body      String
+  data      Json?
+  imageUrl  String?
+  isRead    Boolean          @default(false)
+  readAt    DateTime?
+  sentAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([userId])
+  @@index([isRead])
+  @@map("notification")
+}
+
+// ==========================================
+// STRIPE PAYMENT TRACKING
+// ==========================================
+
+enum StripeEventType {
+  CHECKOUT_SESSION_COMPLETED
+  CUSTOMER_CREATED
+  CUSTOMER_UPDATED
+  CUSTOMER_DELETED
+  SUBSCRIPTION_CREATED
+  SUBSCRIPTION_UPDATED
+  SUBSCRIPTION_DELETED
+  SUBSCRIPTION_PAUSED
+  SUBSCRIPTION_RESUMED
+  INVOICE_CREATED
+  INVOICE_PAID
+  INVOICE_PAYMENT_FAILED
+  INVOICE_FINALIZED
+  PAYMENT_INTENT_SUCCEEDED
+  PAYMENT_INTENT_FAILED
+  PAYMENT_INTENT_CANCELED
+  CHARGE_SUCCEEDED
+  CHARGE_FAILED
+  CHARGE_REFUNDED
+  REFUND_CREATED
+  DISPUTE_CREATED
+  DISPUTE_CLOSED
+  OTHER
+}
+
+enum StripeEventStatus {
+  PENDING
+  PROCESSED
+  FAILED
+  IGNORED
+}
+
+model StripeEvent {
+  id                String            @id @default(uuid())
+  stripeEventId     String            @unique
+  type              StripeEventType
+  status            StripeEventStatus @default(PENDING)
+  
+  // Related entities
+  userId            String?
+  subscriptionId    String?
+  stripeCustomerId  String?
+  stripeSubscriptionId String?
+  stripeInvoiceId   String?
+  stripePaymentIntentId String?
+  stripeChargeId    String?
+  
+  // Event data
+  rawData           Json
+  processedAt       DateTime?
+  errorMessage      String?
+  retryCount        Int               @default(0)
+  
+  // Amounts (in cents)
+  amountTotal       Int?
+  amountPaid        Int?
+  amountRefunded    Int?
+  currency          String?
+  
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  @@index([stripeEventId])
+  @@index([type])
+  @@index([status])
+  @@index([userId])
+  @@index([stripeCustomerId])
+  @@index([createdAt])
+  @@map("stripe_event")
+}
+
+model StripeCustomer {
+  id                String   @id @default(uuid())
+  userId            String   @unique
+  stripeCustomerId  String   @unique
+  email             String?
+  name              String?
+  phone             String?
+  
+  // Default payment method
+  defaultPaymentMethodId String?
+  
+  // Metadata
+  metadata          Json?
+  
+  // Status
+  isDeleted         Boolean  @default(false)
+  deletedAt         DateTime?
+  
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  paymentIntents    StripePaymentIntent[]
+  charges           StripeCharge[]
+
+  @@index([userId])
+  @@index([stripeCustomerId])
+  @@map("stripe_customer")
+}
+
+enum PaymentIntentStatus {
+  REQUIRES_PAYMENT_METHOD
+  REQUIRES_CONFIRMATION
+  REQUIRES_ACTION
+  PROCESSING
+  REQUIRES_CAPTURE
+  CANCELED
+  SUCCEEDED
+}
+
+model StripePaymentIntent {
+  id                    String              @id @default(uuid())
+  stripePaymentIntentId String              @unique
+  stripeCustomerId      String?
+  customer              StripeCustomer?     @relation(fields: [stripeCustomerId], references: [stripeCustomerId])
+  
+  userId                String?
+  subscriptionId        String?
+  
+  // Amounts (in cents)
+  amount                Int
+  amountReceived        Int                 @default(0)
+  currency              String              @default("brl")
+  
+  status                PaymentIntentStatus
+  description           String?
+  
+  // Payment method details
+  paymentMethodId       String?
+  paymentMethodType     String?
+  
+  // Metadata
+  metadata              Json?
+  
+  // Timestamps
+  canceledAt            DateTime?
+  cancellationReason    String?
+  
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+
+  // Relations
+  charges               StripeCharge[]
+
+  @@index([stripePaymentIntentId])
+  @@index([stripeCustomerId])
+  @@index([userId])
+  @@index([status])
+  @@map("stripe_payment_intent")
+}
+
+enum ChargeStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+model StripeCharge {
+  id                String           @id @default(uuid())
+  stripeChargeId    String           @unique
+  stripeCustomerId  String?
+  customer          StripeCustomer?  @relation(fields: [stripeCustomerId], references: [stripeCustomerId])
+  
+  paymentIntentId   String?
+  paymentIntent     StripePaymentIntent? @relation(fields: [paymentIntentId], references: [stripePaymentIntentId])
+  
+  userId            String?
+  
+  // Amounts (in cents)
+  amount            Int
+  amountRefunded    Int              @default(0)
+  currency          String           @default("brl")
+  
+  status            ChargeStatus
+  
+  // Payment details
+  paymentMethodType String?
+  cardBrand         String?
+  cardLast4         String?
+  cardExpMonth      Int?
+  cardExpYear       Int?
+  
+  // Receipt
+  receiptEmail      String?
+  receiptUrl        String?
+  
+  // Failure info
+  failureCode       String?
+  failureMessage    String?
+  
+  // Dispute info
+  disputed          Boolean          @default(false)
+  disputeId         String?
+  
+  // Refund info
+  refunded          Boolean          @default(false)
+  
+  // Metadata
+  description       String?
+  metadata          Json?
+  
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  // Relations
+  refunds           StripeRefund[]
+
+  @@index([stripeChargeId])
+  @@index([stripeCustomerId])
+  @@index([userId])
+  @@index([status])
+  @@map("stripe_charge")
+}
+
+enum RefundStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  CANCELED
+}
+
+model StripeRefund {
+  id              String       @id @default(uuid())
+  stripeRefundId  String       @unique
+  chargeId        String
+  charge          StripeCharge @relation(fields: [chargeId], references: [stripeChargeId])
+  
+  userId          String?
+  
+  // Amounts (in cents)
+  amount          Int
+  currency        String       @default("brl")
+  
+  status          RefundStatus
+  reason          String?
+  
+  // Failure info
+  failureReason   String?
+  
+  // Metadata
+  metadata        Json?
+  
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@index([stripeRefundId])
+  @@index([chargeId])
+  @@index([userId])
+  @@map("stripe_refund")
+}
+
+model StripeDispute {
+  id              String   @id @default(uuid())
+  stripeDisputeId String   @unique
+  chargeId        String
+  
+  userId          String?
+  
+  // Amounts (in cents)
+  amount          Int
+  currency        String   @default("brl")
+  
+  status          String
+  reason          String?
+  
+  // Evidence
+  evidenceDueBy   DateTime?
+  
+  // Resolution
+  isChargeRefundable Boolean @default(false)
+  
+  // Metadata
+  metadata        Json?
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([stripeDisputeId])
+  @@index([chargeId])
+  @@index([userId])
+  @@map("stripe_dispute")
+}
+
+// ==========================================
+// AI CHAT
+// ==========================================
+
+enum MessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+  TOOL
+}
+
+model Chat {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  messages  Message[]
+
+  @@index([userId])
+  @@index([createdAt])
+  @@map("chat")
+}
+
+model Message {
+  id        String      @id @default(uuid())
+  chatId    String
+  chat      Chat        @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  role      MessageRole
+  content   String
+  metadata  Json?
+  createdAt DateTime    @default(now())
+
+  @@index([chatId])
+  @@index([createdAt])
+  @@map("message")
+}
+
+// ==========================================
+// SYSTEM & ANALYTICS
+// ==========================================
+
+model SearchHistory {
+  id           String   @id @default(uuid())
+  userId       String?
+  query        String
+  filters      Json?
+  resultsCount Int
+  latitude     Decimal? @db.Decimal(10, 8)
+  longitude    Decimal? @db.Decimal(11, 8)
+  createdAt    DateTime @default(now())
+
+  @@index([userId])
+  @@map("search_history")
+}
+
+model AppConfig {
+  id        String   @id @default(uuid())
+  key       String   @unique
+  value     Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("app_config")
+}
